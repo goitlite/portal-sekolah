@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -1756,12 +1756,12 @@ export default function DashboardSiswa() {
               />
             </div>
             <a
-              href="/asesmen%20v2.apk"
-              download="Asesmen-SMKN1-v2.apk"
+              href="/Asesmen%20v8.apk"
+              download="Asesmen-SMKN1-v8.apk"
               className="flex min-h-9 items-center justify-center gap-2 rounded-xl border border-blue-300/70 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 px-3 py-2 text-center text-[10px] font-extrabold text-white shadow-md shadow-indigo-200/60 transition hover:from-blue-700 hover:via-indigo-700 hover:to-indigo-800 active:scale-[0.99] sm:text-xs"
             >
               <span aria-hidden="true">📥</span>
-              <span>Unduh Aplikasi Asesmen Android (APK v2)</span>
+              <span>Unduh Aplikasi Asesmen Android (APK v8)</span>
             </a>
           </div>
 
