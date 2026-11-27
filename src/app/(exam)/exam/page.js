@@ -10,9 +10,6 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-// HANYA UNTUK PENGUJIAN SEMENTARA. Nilai ini terlihat di bundle browser.
-const PWA_TEST_BYPASS_PIN = "293031";
-
 export default function ExamPage() {
   async function enterFullscreen() {
     try {
@@ -32,10 +29,12 @@ export default function ExamPage() {
   const [pwaGateMode, setPwaGateMode] = useState("checking");
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
   const [pwaPin, setPwaPin] = useState("");
+  const [emergencyPin, setEmergencyPin] = useState("");
   const [pwaGateMessage, setPwaGateMessage] = useState("");
   const [installStepsVisible, setInstallStepsVisible] = useState(false);
   const [showAdminPinForm, setShowAdminPinForm] = useState(false);
   const [androidPwaVerifying, setAndroidPwaVerifying] = useState(false);
+  const [emergencyVerifying, setEmergencyVerifying] = useState(false);
 
   useEffect(() => {
     function syncInstallPrompt() {
@@ -71,7 +70,9 @@ export default function ExamPage() {
         const androidPwaAuthorized =
           standalone &&
           (sessionStorage.getItem("examPwaAccess") === "android-pwa-pin" ||
-            localStorage.getItem("examAndroidPwaPinAuthorized") === "true");
+            sessionStorage.getItem("examPwaAccess") === "pwa-pin" ||
+            localStorage.getItem("examAndroidPwaPinAuthorized") === "true" ||
+            localStorage.getItem("examStandalonePwaPinAuthorized") === "true");
 
         if (supervisorAuthorized || androidPwaAuthorized) {
           setPwaGateMode("allowed");
@@ -85,14 +86,21 @@ export default function ExamPage() {
         return;
       }
 
-      // Semua perangkat non-Android (iOS/iPhone/iPad, PC/Laptop, dll. — browser maupun PWA)
-      // wajib melewati gerbang PIN Pengawas (293031).
-      const pwaSessionGatePassed =
-        sessionStorage.getItem("examPwaAccess") === "testing-pin";
-      if (
-        pwaSessionGatePassed ||
-        localStorage.getItem("examPwaPinAuthorized") === "true"
-      ) {
+      // Perangkat non-Android (iOS/iPhone/iPad, PC/Laptop):
+      // Jika sudah buka lewat ikon PWA terpasang (standalone), gunakan PIN PWA (293031).
+      // Jika masih di browser biasa, wajib PIN Darurat Pengawas (858687).
+      const standalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        navigator.standalone === true;
+      const supervisorAuthorized =
+        sessionStorage.getItem("examPwaAccess") === "testing-pin" ||
+        localStorage.getItem("examPwaPinAuthorized") === "true";
+      const standalonePwaAuthorized =
+        standalone &&
+        (sessionStorage.getItem("examPwaAccess") === "pwa-pin" ||
+          localStorage.getItem("examStandalonePwaPinAuthorized") === "true");
+
+      if (supervisorAuthorized || standalonePwaAuthorized) {
         setPwaGateMode("allowed");
         return;
       }
@@ -100,7 +108,7 @@ export default function ExamPage() {
       if (sessionStorage.getItem("examPwaAccess") === "standalone") {
         sessionStorage.removeItem("examPwaAccess");
       }
-      setPwaGateMode("browser");
+      setPwaGateMode(standalone ? "non-android-pwa-pin" : "browser");
     }, 0);
 
     return () => {
@@ -137,31 +145,48 @@ export default function ExamPage() {
     }
   }
 
-  function continueFromPwaGate() {
-    const inputVal = pwaPin.trim();
+  async function continueFromPwaGate() {
+    const inputVal = emergencyPin.trim();
     if (!inputVal) {
-      setPwaGateMessage("Silakan masukkan Kode Masuk dari Pengawas.");
+      setPwaGateMessage("Silakan masukkan PIN Darurat dari Pengawas.");
       return;
     }
 
-    // Hanya kode PIN pengawas yang valid (siswa tidak bisa menggunakan ID pribadi)
-    if (inputVal !== PWA_TEST_BYPASS_PIN) {
-      setPwaGateMessage("Kode Masuk / PIN Pengawas tidak sesuai.");
-      return;
-    }
+    setEmergencyVerifying(true);
+    setPwaGateMessage("");
+    try {
+      const response = await fetch("/api/exam/verify-android-pwa-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: inputVal, mode: "emergency" }),
+      });
+      const result = await response.json();
+      if (!response.ok || result?.status !== "success") {
+        setPwaGateMessage(
+          result?.message || "PIN Darurat Pengawas tidak sesuai.",
+        );
+        return;
+      }
 
-    // Aktivasi harus terjadi langsung dari tombol, bukan dari effect.
-    void enterFullscreen();
-    sessionStorage.setItem("examPwaAccess", "testing-pin");
-    localStorage.setItem("examPwaPinAuthorized", "true");
-    setPwaGateMode("allowed");
+      // Aktivasi fullscreen langsung dari interaksi tombol & simpan permanen di perangkat
+      void enterFullscreen();
+      sessionStorage.setItem("examPwaAccess", "testing-pin");
+      localStorage.setItem("examPwaPinAuthorized", "true");
+      setPwaGateMode("allowed");
+    } catch {
+      setPwaGateMessage(
+        "Tidak dapat memverifikasi PIN Darurat. Periksa koneksi lalu coba lagi.",
+      );
+    } finally {
+      setEmergencyVerifying(false);
+    }
   }
 
   async function continueWithAndroidPwa(event) {
     event.preventDefault();
     const pin = pwaPin.trim();
     if (!pin) {
-      setPwaGateMessage("Masukkan password akses PWA.");
+      setPwaGateMessage("Masukkan PIN akses PWA.");
       return;
     }
 
@@ -171,23 +196,24 @@ export default function ExamPage() {
       const response = await fetch("/api/exam/verify-android-pwa-pin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ pin, mode: "pwa" }),
       });
       const result = await response.json();
       if (!response.ok || result?.status !== "success") {
         setPwaGateMessage(
-          result?.message || "Password akses PWA tidak sesuai.",
+          result?.message || "PIN akses PWA tidak sesuai.",
         );
         return;
       }
 
       void enterFullscreen();
-      sessionStorage.setItem("examPwaAccess", "android-pwa-pin");
+      sessionStorage.setItem("examPwaAccess", "pwa-pin");
       localStorage.setItem("examAndroidPwaPinAuthorized", "true");
+      localStorage.setItem("examStandalonePwaPinAuthorized", "true");
       setPwaGateMode("allowed");
     } catch {
       setPwaGateMessage(
-        "Tidak dapat memverifikasi password. Periksa koneksi lalu coba lagi.",
+        "Tidak dapat memverifikasi PIN PWA. Periksa koneksi lalu coba lagi.",
       );
     } finally {
       setAndroidPwaVerifying(false);
@@ -828,7 +854,119 @@ export default function ExamPage() {
     const isCheckingPwa = pwaGateMode === "checking";
     const isAndroidAppRequired = pwaGateMode === "android-app-required";
     const isAndroidPwaGate = pwaGateMode === "android-pwa-pin";
+    const isNonAndroidPwaGate = pwaGateMode === "non-android-pwa-pin";
     const isAndroidGate = isAndroidAppRequired || isAndroidPwaGate;
+
+    const renderEmergencyPinBox = () => (
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        {!showAdminPinForm ? (
+          <button
+            type="button"
+            onClick={() => {
+              setShowAdminPinForm(true);
+              setPwaGateMessage("");
+            }}
+            className="mx-auto flex items-center justify-center gap-1.5 py-1 text-[11px] font-semibold text-slate-500 transition hover:text-slate-700 cursor-pointer"
+          >
+            <span>🛡️</span>
+            <span>Bantuan Khusus Pengawas / PIN Darurat</span>
+          </button>
+        ) : (
+          <form
+            className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 text-left"
+            onSubmit={(event) => {
+              event.preventDefault();
+              continueFromPwaGate();
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                🛡️ PIN Darurat Pengawas
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdminPinForm(false);
+                  setEmergencyPin("");
+                  setPwaGateMessage("");
+                }}
+                className="text-[10px] font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+              >
+                ✕ Tutup
+              </button>
+            </div>
+            <p className="text-[11px] leading-relaxed text-amber-900/80">
+              Pengaman cadangan anti-gagal jika perangkat bermasalah membuka APK/PWA. PIN akan tersimpan otomatis di perangkat ini.
+            </p>
+            <div className="flex gap-2">
+              <input
+                id="emergency-supervisor-pin"
+                type="password"
+                value={emergencyPin}
+                onChange={(event) => setEmergencyPin(event.target.value)}
+                placeholder="PIN Darurat"
+                autoComplete="off"
+                inputMode="numeric"
+                maxLength={32}
+                className="min-w-0 flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:border-amber-600"
+                autoFocus
+              />
+              <button
+                type="submit"
+                disabled={emergencyVerifying}
+                className="shrink-0 rounded-xl bg-slate-800 px-4 py-2 text-xs font-black text-white transition hover:bg-slate-900 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+              >
+                {emergencyVerifying ? "Cek..." : "Buka"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    );
+
+    const renderPwaPinForm = (labelText) => (
+      <form
+        className="mt-4 space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-left"
+        onSubmit={continueWithAndroidPwa}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="pwa-access-pin-input"
+            className="block text-xs font-bold text-indigo-950 sm:text-sm"
+          >
+            {labelText}
+          </label>
+          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+            Mode PWA Aktif
+          </span>
+        </div>
+        <p className="text-[11px] leading-relaxed text-indigo-900/80">
+          Masukkan <b>PIN PWA</b> dari pengawas/admin. Kode akan tersimpan otomatis agar tidak diminta ulang pada ujian berikutnya.
+        </p>
+        <input
+          id="pwa-access-pin-input"
+          type="password"
+          value={pwaPin}
+          onChange={(event) => setPwaPin(event.target.value)}
+          placeholder="Masukkan PIN PWA"
+          autoComplete="off"
+          inputMode="numeric"
+          maxLength={32}
+          required
+          className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-3 text-center font-mono text-lg font-bold tracking-[0.3em] text-slate-900 outline-none focus:border-indigo-500"
+        />
+        <button
+          type="submit"
+          disabled={androidPwaVerifying}
+          className="w-full rounded-xl bg-indigo-700 px-4 py-3 text-sm font-black text-white transition hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+        >
+          {androidPwaVerifying
+            ? "Memeriksa PIN PWA..."
+            : "Masuk Ujian lewat PWA"}
+        </button>
+      </form>
+    );
+
     return (
       <main className="min-h-screen bg-gradient-to-br from-yellow-300 via-amber-200 to-white text-slate-800 flex items-center justify-center p-4 sm:p-6">
         <section className="w-full max-w-lg rounded-3xl border border-amber-200/90 bg-white/95 backdrop-blur-xl p-6 shadow-2xl sm:p-8">
@@ -852,8 +990,8 @@ export default function ExamPage() {
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 {isAndroidPwaGate
-                  ? "PWA terpasang terdeteksi. Pilih aplikasi native untuk ujian yang disarankan, atau masukkan password untuk melanjutkan melalui PWA."
-                  : "Pilihan utama adalah aplikasi native. Untuk memakai web PWA, instal terlebih dahulu lalu buka dari ikon layar utama. Akses pengawas tetap tersedia."}
+                  ? "Aplikasi web PWA terpasang terdeteksi. Disarankan memakai APK v8, atau masukkan PIN PWA untuk melanjutkan lewat PWA."
+                  : "Pilihan utama adalah Aplikasi Android Resmi (APK v8). Jika memakai web PWA, pasang ke layar utama terlebih dahulu lalu masukkan PIN PWA."}
               </p>
 
               <a
@@ -865,47 +1003,16 @@ export default function ExamPage() {
               </a>
 
               {isAndroidPwaGate ? (
-                <form
-                  className="mt-4 space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-left"
-                  onSubmit={continueWithAndroidPwa}
-                >
-                  <label
-                    htmlFor="android-pwa-access-password"
-                    className="block text-xs font-bold text-indigo-950 sm:text-sm"
-                  >
-                    Pilihan 2 — Lanjutkan lewat web PWA
-                  </label>
-                  <input
-                    id="android-pwa-access-password"
-                    type="password"
-                    value={pwaPin}
-                    onChange={(event) => setPwaPin(event.target.value)}
-                    placeholder="Password akses PWA"
-                    autoComplete="off"
-                    inputMode="numeric"
-                    maxLength={32}
-                    required
-                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-3 text-center font-mono text-lg font-bold tracking-[0.3em] text-slate-900 outline-none focus:border-indigo-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={androidPwaVerifying}
-                    className="w-full rounded-xl bg-indigo-700 px-4 py-3 text-sm font-black text-white transition hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {androidPwaVerifying
-                      ? "Memeriksa password..."
-                      : "Lanjutkan lewat PWA"}
-                  </button>
-                </form>
+                renderPwaPinForm("Pilihan 2 — Lanjutkan lewat Web PWA")
               ) : (
                 <div className="mt-4 space-y-3">
                   {installPromptEvent && (
                     <button
                       type="button"
                       onClick={installPwaFromExamGate}
-                      className="w-full rounded-2xl border border-indigo-200 bg-indigo-50 px-5 py-3 font-bold text-indigo-900 transition hover:bg-indigo-100"
+                      className="w-full rounded-2xl border border-indigo-200 bg-indigo-50 px-5 py-3 font-bold text-indigo-900 transition hover:bg-indigo-100 cursor-pointer"
                     >
-                      Pilihan 2 — Pasang web PWA
+                      Pilihan 2 — Pasang Web PWA
                     </button>
                   )}
                   <button
@@ -913,85 +1020,26 @@ export default function ExamPage() {
                     onClick={() =>
                       setInstallStepsVisible((visible) => !visible)
                     }
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3 font-bold text-slate-700 transition hover:bg-slate-100"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3 font-bold text-slate-700 transition hover:bg-slate-100 cursor-pointer"
                   >
                     {installStepsVisible
-                      ? "Sembunyikan panduan PWA"
-                      : "Pilihan 2 — Panduan instal PWA"}
+                      ? "Sembunyikan Panduan PWA"
+                      : "Pilihan 2 — Panduan Instal Web PWA"}
                   </button>
                   {installStepsVisible && (
-                    <ol className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left text-xs text-slate-700 sm:text-sm">
+                    <ol className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left text-xs text-slate-700 sm:text-sm">
                       <li>
-                        Buka menu titik tiga Chrome lalu pilih{" "}
-                        <b>Install app</b> atau{" "}
-                        <b>Tambahkan ke layar utama</b>.
+                        1. Buka halaman ini lewat <b>Google Chrome</b>, ketuk titik tiga <b>(⋮)</b> &gt; pilih <b>Install app</b> / <b>Tambahkan ke layar utama</b>.
                       </li>
                       <li>
-                        Tutup tab browser dan buka Portal dari ikon layar
-                        utama. Kolom password PWA akan tampil di sana.
+                        2. Tutup tab Chrome, lalu buka Portal dari <b>ikon di layar utama</b> untuk memasukkan <b>PIN PWA</b>.
                       </li>
                     </ol>
                   )}
                 </div>
               )}
 
-              <div className="mt-5 border-t border-slate-100 pt-4">
-                {!showAdminPinForm ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAdminPinForm(true);
-                      setPwaGateMessage("");
-                    }}
-                    className="py-1 text-[11px] font-semibold text-slate-500 transition hover:text-slate-700"
-                  >
-                    Pilihan 3 — Bantuan Khusus Pengawas
-                  </button>
-                ) : (
-                  <form
-                    className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-left"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      continueFromPwaGate();
-                    }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
-                        🔒 Akses Pengawas
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAdminPinForm(false);
-                          setPwaPin("");
-                          setPwaGateMessage("");
-                        }}
-                        className="text-[10px] font-bold text-slate-400 hover:text-slate-600"
-                      >
-                        ✕ Tutup
-                      </button>
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        id="android-pwa-supervisor-pin"
-                        type="password"
-                        value={pwaPin}
-                        onChange={(event) => setPwaPin(event.target.value)}
-                        placeholder="PIN Pengawas"
-                        autoComplete="off"
-                        className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:border-blue-600"
-                        autoFocus
-                      />
-                      <button
-                        type="submit"
-                        className="shrink-0 rounded-xl bg-slate-800 px-4 py-2 text-xs font-black text-white transition hover:bg-slate-900"
-                      >
-                        Buka
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
+              {renderEmergencyPinBox()}
 
               {pwaGateMessage && (
                 <p
@@ -1003,86 +1051,53 @@ export default function ExamPage() {
               )}
             </div>
           ) : (
-            <>
-              <div className="text-center">
-                <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 flex items-center justify-center text-4xl mx-auto shadow-md">
-                  📱
-                </div>
-                <h1 className="mt-4 text-2xl font-black text-slate-900">
-                  Asesmen Wajib Menggunakan Android
-                </h1>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                  Pelaksanaan ujian mewajibkan menggunakan Aplikasi Asesmen Resmi di perangkat Android. Untuk perangkat non-Android (iPhone/iPad/PC/Laptop), silakan gunakan akses khusus pengawas.
-                </p>
+            <div className="text-center">
+              <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 flex items-center justify-center text-4xl mx-auto shadow-md">
+                {isNonAndroidPwaGate ? "📲" : "📱"}
               </div>
+              <h1 className="mt-4 text-2xl font-black text-slate-900">
+                {isNonAndroidPwaGate
+                  ? "Akses Ujian via Web PWA"
+                  : "Asesmen Wajib Menggunakan Android"}
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                {isNonAndroidPwaGate
+                  ? "Aplikasi PWA terpasang terdeteksi. Masukkan PIN PWA untuk masuk ke ruang ujian."
+                  : "Pelaksanaan ujian mewajibkan Aplikasi Android Resmi (APK v8). Khusus pengguna iPhone/iOS, pasang Portal ke Layar Utama (PWA) lalu masukkan PIN PWA, atau gunakan PIN Darurat dari pengawas."}
+              </p>
 
-              <a
-                href="/Asesmen%20v8.apk"
-                download="Asesmen-SMKN1-v8.apk"
-                className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-5 py-4 font-black text-white shadow-lg shadow-blue-600/20 active:scale-[0.99] transition"
-              >
-                📥 Unduh Aplikasi Android (APK v8)
-              </a>
+              {isNonAndroidPwaGate ? (
+                renderPwaPinForm("Masuk Menggunakan PIN PWA")
+              ) : (
+                <>
+                  <a
+                    href="/Asesmen%20v8.apk"
+                    download="Asesmen-SMKN1-v8.apk"
+                    className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-5 py-4 font-black text-white shadow-lg shadow-blue-600/20 active:scale-[0.99] transition"
+                  >
+                    📥 Unduh Aplikasi Android (APK v8)
+                  </a>
 
-              {/* FORM PIN PENGAWAS (TERSEMBUNYI SECARA DEFAULT AGAR SISWA TIDAK BINGUNG) */}
-              <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col items-center">
-                {!showAdminPinForm ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAdminPinForm(true);
-                      setPwaGateMessage("");
-                    }}
-                    className="text-[11px] font-semibold text-slate-400 hover:text-slate-600 transition flex items-center gap-1 cursor-pointer py-1"
-                  >
-                    <span>🔒</span>
-                    <span>Bantuan Khusus Pengawas Ujian</span>
-                  </button>
-                ) : (
-                  <form
-                    className="w-full mt-2 p-3.5 bg-slate-50 rounded-2xl border border-slate-200"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      continueFromPwaGate();
-                    }}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
-                        <span>🔒</span> Akses Pengawas
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAdminPinForm(false);
-                          setPwaPin("");
-                          setPwaGateMessage("");
-                        }}
-                        className="text-[10px] text-slate-400 hover:text-slate-600 font-bold cursor-pointer"
-                      >
-                        ✕ Tutup
-                      </button>
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        id="pwa-fallback-pin"
-                        type="password"
-                        value={pwaPin}
-                        onChange={(event) => setPwaPin(event.target.value)}
-                        placeholder="PIN Pengawas"
-                        autoComplete="off"
-                        className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:border-blue-600"
-                        autoFocus
-                      />
-                      <button
-                        type="submit"
-                        className="rounded-xl bg-slate-800 hover:bg-slate-900 px-4 py-2 text-xs font-black text-white transition active:scale-95 cursor-pointer shrink-0"
-                      >
-                        Buka
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
+                  <div className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-left text-xs text-indigo-950 sm:text-sm space-y-2">
+                    <p className="font-extrabold flex items-center gap-1.5">
+                      <span>🍏</span> Panduan Khusus Pengguna iPhone / iOS (PWA):
+                    </p>
+                    <ol className="space-y-1.5 pl-4 list-decimal text-indigo-900/90">
+                      <li>
+                        Buka halaman portal ini menggunakan browser <b>Safari</b>.
+                      </li>
+                      <li>
+                        Ketuk tombol <b>Share (ikon kotak panah ke atas ↑)</b>, lalu pilih <b>Tambah ke Layar Utama</b> (<i>Add to Home Screen</i>).
+                      </li>
+                      <li>
+                        Tutup Safari, lalu buka aplikasi dari <b>ikon Portal Sekolah</b> di layar utama iPhone untuk memasukkan <b>PIN PWA</b>.
+                      </li>
+                    </ol>
+                  </div>
+                </>
+              )}
+
+              {renderEmergencyPinBox()}
 
               {pwaGateMessage && (
                 <p
@@ -1092,7 +1107,7 @@ export default function ExamPage() {
                   {pwaGateMessage}
                 </p>
               )}
-            </>
+            </div>
           )}
         </section>
       </main>

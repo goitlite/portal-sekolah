@@ -498,12 +498,14 @@ export default function StartExamPage() {
       const testingPinAllowed =
         sessionStorage.getItem("examPwaAccess") === "testing-pin" ||
         localStorage.getItem("examPwaPinAuthorized") === "true";
-      const androidPwaAllowed =
-        isAndroid &&
-        (sessionStorage.getItem("examPwaAccess") === "android-pwa-pin" ||
+      const pwaPinAllowed =
+        sessionStorage.getItem("examPwaAccess") === "pwa-pin" ||
+        sessionStorage.getItem("examPwaAccess") === "android-pwa-pin" ||
+        localStorage.getItem("examStandalonePwaPinAuthorized") === "true" ||
+        (isAndroid &&
           localStorage.getItem("examAndroidPwaPinAuthorized") === "true");
 
-      if (!isNativeAndroidExamApp && !androidPwaAllowed && !testingPinAllowed) {
+      if (!isNativeAndroidExamApp && !pwaPinAllowed && !testingPinAllowed) {
         router.replace("/exam");
         return;
       }
