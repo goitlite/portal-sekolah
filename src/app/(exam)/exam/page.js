@@ -53,16 +53,8 @@ export default function ExamPage() {
 
     const classifyTimer = setTimeout(() => {
       const ua = navigator.userAgent;
-      const isIOS =
-        /iPad|iPhone|iPod/i.test(ua) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       const isAndroid = /Android/i.test(ua);
       const isNativeAndroidExamApp = /SMKN1TK-EXAM-APP/i.test(ua);
-
-      if (isIOS) {
-        setPwaGateMode("allowed");
-        return;
-      }
 
       if (isNativeAndroidExamApp) {
         setPwaGateMode("allowed");
@@ -93,11 +85,9 @@ export default function ExamPage() {
         return;
       }
 
-      const standalone =
-        window.matchMedia("(display-mode: standalone)").matches ||
-        navigator.standalone === true;
+      // Semua perangkat non-Android (iOS/iPhone/iPad, PC/Laptop, dll. — browser maupun PWA)
+      // wajib melewati gerbang PIN Pengawas (293031).
       const pwaSessionGatePassed =
-        sessionStorage.getItem("examPwaAccess") === "standalone" ||
         sessionStorage.getItem("examPwaAccess") === "testing-pin";
       if (
         pwaSessionGatePassed ||
@@ -107,7 +97,10 @@ export default function ExamPage() {
         return;
       }
 
-      setPwaGateMode(standalone ? "standalone-check" : "browser");
+      if (sessionStorage.getItem("examPwaAccess") === "standalone") {
+        sessionStorage.removeItem("examPwaAccess");
+      }
+      setPwaGateMode("browser");
     }, 0);
 
     return () => {
@@ -145,23 +138,6 @@ export default function ExamPage() {
   }
 
   function continueFromPwaGate() {
-    if (pwaGateMode === "standalone-check") {
-      const standalone =
-        window.matchMedia("(display-mode: standalone)").matches ||
-        navigator.standalone === true;
-      if (!standalone) {
-        setPwaGateMessage(
-          "PWA standalone belum terdeteksi. Buka aplikasi dari ikon layar utama / menu aplikasi.",
-        );
-        return;
-      }
-      // Jalankan dari klik siswa agar browser masih mengizinkan fullscreen.
-      void enterFullscreen();
-      sessionStorage.setItem("examPwaAccess", "standalone");
-      setPwaGateMode("allowed");
-      return;
-    }
-
     const inputVal = pwaPin.trim();
     if (!inputVal) {
       setPwaGateMessage("Silakan masukkan Kode Masuk dari Pengawas.");
@@ -850,7 +826,6 @@ export default function ExamPage() {
 
   if (pwaGateMode !== "allowed") {
     const isCheckingPwa = pwaGateMode === "checking";
-    const isStandaloneGate = pwaGateMode === "standalone-check";
     const isAndroidAppRequired = pwaGateMode === "android-app-required";
     const isAndroidPwaGate = pwaGateMode === "android-pwa-pin";
     const isAndroidGate = isAndroidAppRequired || isAndroidPwaGate;
@@ -1031,131 +1006,83 @@ export default function ExamPage() {
             <>
               <div className="text-center">
                 <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 flex items-center justify-center text-4xl mx-auto shadow-md">
-                  📲
+                  📱
                 </div>
                 <h1 className="mt-4 text-2xl font-black text-slate-900">
-                  {isStandaloneGate
-                    ? "Aplikasi Ujian Terpasang"
-                    : "Buka Lewat Aplikasi Resmi"}
+                  Asesmen Wajib Menggunakan Android
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                  {isStandaloneGate
-                    ? "Aplikasi Portal Sekolah terdeteksi. Silakan klik tombol di bawah untuk masuk ke ruang ujian."
-                    : "Untuk menjaga fokus dan kelancaran asesmen, ujian harus dibuka melalui Aplikasi Portal Sekolah terpasang di HP atau Laptop Anda."}
+                  Pelaksanaan ujian mewajibkan menggunakan Aplikasi Asesmen Resmi di perangkat Android. Untuk perangkat non-Android (iPhone/iPad/PC/Laptop), silakan gunakan akses khusus pengawas.
                 </p>
               </div>
 
-              {isStandaloneGate ? (
-                <button
-                  type="button"
-                  onClick={continueFromPwaGate}
-                  className="mt-6 w-full rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-5 py-4 font-black text-white shadow-lg shadow-blue-600/20 active:scale-[0.99] transition cursor-pointer"
-                >
-                  Masuk Ujian (Layar Penuh)
-                </button>
-              ) : (
-                <>
+              <a
+                href="/Asesmen%20v8.apk"
+                download="Asesmen-SMKN1-v8.apk"
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-5 py-4 font-black text-white shadow-lg shadow-blue-600/20 active:scale-[0.99] transition"
+              >
+                📥 Unduh Aplikasi Android (APK v8)
+              </a>
+
+              {/* FORM PIN PENGAWAS (TERSEMBUNYI SECARA DEFAULT AGAR SISWA TIDAK BINGUNG) */}
+              <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col items-center">
+                {!showAdminPinForm ? (
                   <button
                     type="button"
-                    onClick={installPwaFromExamGate}
-                    className="mt-6 w-full rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-5 py-4 font-black text-white shadow-lg shadow-blue-600/20 active:scale-[0.99] transition cursor-pointer"
+                    onClick={() => {
+                      setShowAdminPinForm(true);
+                      setPwaGateMessage("");
+                    }}
+                    className="text-[11px] font-semibold text-slate-400 hover:text-slate-600 transition flex items-center gap-1 cursor-pointer py-1"
                   >
-                    📲 Pasang Aplikasi Ujian Sekarang
+                    <span>🔒</span>
+                    <span>Bantuan Khusus Pengawas Ujian</span>
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setInstallStepsVisible((visible) => !visible)
-                    }
-                    className="mt-3 w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-5 py-3 font-bold text-slate-700 transition cursor-pointer"
+                ) : (
+                  <form
+                    className="w-full mt-2 p-3.5 bg-slate-50 rounded-2xl border border-slate-200"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      continueFromPwaGate();
+                    }}
                   >
-                    {installStepsVisible
-                      ? "Sembunyikan Panduan"
-                      : "📖 Panduan Pasang Aplikasi (HP / Laptop)"}
-                  </button>
-
-                  {installStepsVisible && (
-                    <ol className="mt-4 space-y-2.5 rounded-2xl bg-slate-50 border border-slate-200 p-4 text-xs sm:text-sm text-slate-700">
-                      <li>
-                        <b>Di Smartphone (Chrome):</b> Buka menu titik tiga{" "}
-                        <b>(⋮)</b> di pojok kanan atas browser &gt; Pilih{" "}
-                        <b>Install app</b> atau <b>Tambahkan ke layar utama</b>.
-                      </li>
-                      <li>
-                        <b>Di Komputer / Laptop:</b> Klik ikon <b>Install</b> di
-                        bilah alamat browser kanan atas atau menu titik tiga{" "}
-                        <b>(⋮)</b> &gt; <b>Install Portal Sekolah</b>.
-                      </li>
-                      <li>
-                        <b>Setelah Terpasang:</b> Tutup tab browser ini, lalu
-                        buka aplikasi dari <b>ikon Portal Sekolah</b> di layar
-                        depan perangkat Anda.
-                      </li>
-                    </ol>
-                  )}
-
-                  {/* FORM PIN PENGAWAS (TERSEMBUNYI SECARA DEFAULT AGAR SISWA TIDAK BINGUNG) */}
-                  <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col items-center">
-                    {!showAdminPinForm ? (
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
+                        <span>🔒</span> Akses Pengawas
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
-                          setShowAdminPinForm(true);
+                          setShowAdminPinForm(false);
+                          setPwaPin("");
                           setPwaGateMessage("");
                         }}
-                        className="text-[11px] font-semibold text-slate-400 hover:text-slate-600 transition flex items-center gap-1 cursor-pointer py-1"
+                        className="text-[10px] text-slate-400 hover:text-slate-600 font-bold cursor-pointer"
                       >
-                        <span>🔒</span>
-                        <span>Bantuan Khusus Pengawas Ujian</span>
+                        ✕ Tutup
                       </button>
-                    ) : (
-                      <form
-                        className="w-full mt-2 p-3.5 bg-slate-50 rounded-2xl border border-slate-200"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          continueFromPwaGate();
-                        }}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        id="pwa-fallback-pin"
+                        type="password"
+                        value={pwaPin}
+                        onChange={(event) => setPwaPin(event.target.value)}
+                        placeholder="PIN Pengawas"
+                        autoComplete="off"
+                        className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:border-blue-600"
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-slate-800 hover:bg-slate-900 px-4 py-2 text-xs font-black text-white transition active:scale-95 cursor-pointer shrink-0"
                       >
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
-                            <span>🔒</span> Akses Pengawas
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowAdminPinForm(false);
-                              setPwaPin("");
-                              setPwaGateMessage("");
-                            }}
-                            className="text-[10px] text-slate-400 hover:text-slate-600 font-bold cursor-pointer"
-                          >
-                            ✕ Tutup
-                          </button>
-                        </div>
-                        <div className="flex gap-2">
-                          <input
-                            id="pwa-fallback-pin"
-                            type="password"
-                            value={pwaPin}
-                            onChange={(event) => setPwaPin(event.target.value)}
-                            placeholder="PIN Pengawas"
-                            autoComplete="off"
-                            className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:border-blue-600"
-                            autoFocus
-                          />
-                          <button
-                            type="submit"
-                            className="rounded-xl bg-slate-800 hover:bg-slate-900 px-4 py-2 text-xs font-black text-white transition active:scale-95 cursor-pointer shrink-0"
-                          >
-                            Buka
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                </>
-              )}
+                        Buka
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
 
               {pwaGateMessage && (
                 <p

@@ -491,26 +491,20 @@ export default function StartExamPage() {
         (typeof navigator !== "undefined" &&
           navigator.platform === "MacIntel" &&
           navigator.maxTouchPoints > 1);
-      const isStandalonePwa =
-        window.matchMedia("(display-mode: standalone)").matches ||
-        navigator.standalone === true;
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      const isNativeAndroidExamApp = /SMKN1TK-EXAM-APP/i.test(
+        navigator.userAgent,
+      );
       const testingPinAllowed =
         sessionStorage.getItem("examPwaAccess") === "testing-pin" ||
         localStorage.getItem("examPwaPinAuthorized") === "true";
-      // Mode PWA diverifikasi di /exam; gunakan penanda itu selama navigasi ini,
-      // karena hasil display-mode dapat berbeda setelah transisi fullscreen/token.
-      const standaloneGatePassed =
-        sessionStorage.getItem("examPwaAccess") === "standalone";
-      if (
-        !isIOS &&
-        !testingPinAllowed &&
-        !standaloneGatePassed
-      ) {
-        if (isStandalonePwa) {
-          router.replace("/exam");
-          return;
-        }
-        setPwaRequired(true);
+      const androidPwaAllowed =
+        isAndroid &&
+        (sessionStorage.getItem("examPwaAccess") === "android-pwa-pin" ||
+          localStorage.getItem("examAndroidPwaPinAuthorized") === "true");
+
+      if (!isNativeAndroidExamApp && !androidPwaAllowed && !testingPinAllowed) {
+        router.replace("/exam");
         return;
       }
 
