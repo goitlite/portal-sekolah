@@ -482,6 +482,7 @@ export default function TabKelolaUjian({
   const handleLogoutAdmin = () => {
     setIsAdminAsesmen(false);
     setPinAdminAsesmen("");
+    setSubTab("ujian");
     try {
       sessionStorage.removeItem("is_admin_asesmen");
       sessionStorage.removeItem("pin_admin_asesmen");
@@ -1208,22 +1209,24 @@ export default function TabKelolaUjian({
             </span>
           </button>
 
-          <button
-            onClick={() => setSubTab("monitoring")}
-            className={`rounded-xl px-2.5 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs font-black transition-all flex items-center gap-1 shadow-xs cursor-pointer ${
-              subTab === "monitoring"
-                ? "bg-amber-400 text-amber-950 shadow-amber-400/30 scale-102"
-                : "bg-white/10 text-white hover:bg-white/20"
-            }`}
-          >
-            <span>🛡️</span>
-            <span className="hidden sm:inline">
-              Monitoring Database Siswa ({filteredSiswa.length} Siswa)
-            </span>
-            <span className="sm:hidden">
-              Monitoring Siswa ({filteredSiswa.length})
-            </span>
-          </button>
+          {isAdminAsesmen && (
+            <button
+              onClick={() => setSubTab("monitoring")}
+              className={`rounded-xl px-2.5 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs font-black transition-all flex items-center gap-1 shadow-xs cursor-pointer ${
+                subTab === "monitoring"
+                  ? "bg-amber-400 text-amber-950 shadow-amber-400/30 scale-102"
+                  : "bg-white/10 text-white hover:bg-white/20"
+              }`}
+            >
+              <span>🛡️</span>
+              <span className="hidden sm:inline">
+                Monitoring Database Siswa ({filteredSiswa.length} Siswa)
+              </span>
+              <span className="sm:hidden">
+                Monitoring Siswa ({filteredSiswa.length})
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1542,7 +1545,7 @@ export default function TabKelolaUjian({
       {/* ======================================================== */}
       {/* 2. SUB-TAB: MONITORING DATABASE SISWA                    */}
       {/* ======================================================== */}
-      {subTab === "monitoring" && (
+      {subTab === "monitoring" && isAdminAsesmen && (
         <div className="space-y-3">
           {/* STATISTIK RINGKAS */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
